@@ -216,6 +216,7 @@ class TritonPythonModel:
         ), f"'{_VLLM_ENGINE_ARGS_FILENAME}' containing vllm engine args must be provided in '{pb_utils.get_model_dir()}'"
         with open(engine_args_filepath) as file:
             self.vllm_engine_config = json.load(file)
+        self._expand_model_directory_in_model_path()
 
         # Validate device and multi-processing settings are currently set based on model/configs.
         self._validate_device_config()
@@ -225,6 +226,22 @@ class TritonPythonModel:
 
         # Create an AsyncEngineArgs from the config from JSON
         self._aync_engine_args = AsyncEngineArgs(**self.vllm_engine_config)
+
+    def _expand_model_directory_in_model_path(self):
+        model_path = self.vllm_engine_config.get("model")
+        if not isinstance(model_path, str):
+            return
+
+        model_dir_var = "$$TRITON_MODEL_DIRECTORY"
+        if not model_path.startswith(model_dir_var):
+            return
+
+        # Match Triton's existing model directory semantics by resolving to the
+        # model root, not the version directory that holds model.json.
+        model_root_dir = os.path.dirname(pb_utils.get_model_dir())
+        self.vllm_engine_config["model"] = model_path.replace(
+            model_dir_var, model_root_dir, 1
+        )
 
     def _init_engine(self):
         # Run the engine in a separate thread running the AsyncIO event loop.
